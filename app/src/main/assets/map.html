@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src https://tile.openstreetmap.org data:; connect-src 'none'">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+html,body,#map{height:100%;margin:0;font:14px sans-serif;background:#dfe9ec} .leaflet-popup-content{line-height:1.6;color:#142b43}
+.key{position:absolute;bottom:22px;left:8px;z-index:800;background:white;padding:8px 10px;border-radius:8px;box-shadow:0 1px 4px #0002;font-size:11px;pointer-events:none}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}.label{margin-bottom:4px}.key .label:last-child{margin:0}
+#warning{display:none;position:absolute;top:12px;left:56px;right:12px;z-index:800;background:#fff3d6;padding:10px;border-radius:8px;color:#623c00;font-size:12px}
+button{background:#006a66;color:white;border:0;border-radius:6px;padding:10px;margin-top:6px;font-size:14px}
+.team-pin{background:#254767;border:2px solid white;box-shadow:0 1px 4px #0005;border-radius:4px;color:white;text-align:center;font-size:15px;font-weight:bold}
+</style></head><body><div id="map" role="application" aria-label="Mapa de solicitudes, equipos y obstáculos"></div>
+<div id="warning">No se pudo cargar el mapa base. Los puntos siguen disponibles. Revisa tu conexión.</div>
+<div class="key"><div class="label"><i class="dot" style="background:#b32630"></i>Solicitud crítica</div><div class="label"><i class="dot" style="background:#325f89"></i>Otras solicitudes</div><div class="label"><i class="dot" style="background:#254767;border-radius:1px"></i>Equipo</div><div class="label"><i class="dot" style="background:#b66a00"></i>Vía bloqueada</div><div class="label"><i class="dot" style="background:#74867e"></i>Vía despejada</div></div>
+<script src="leaflet/leaflet.js"></script><script>
+const map=L.map('map',{zoomControl:true}).setView([8.2367,-73.3561],13);
+const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+tiles.on('tileerror',()=>{document.getElementById('warning').style.display='block'});
+tiles.on('tileload',()=>{document.getElementById('warning').style.display='none'});
+const layer=L.layerGroup().addTo(map); let fitted=false;
+new ResizeObserver(()=>map.invalidateSize()).observe(document.getElementById('map'));
+function popup(title,lines,requestId){const root=document.createElement('div'), strong=document.createElement('strong'); strong.textContent=title;root.appendChild(strong);
+lines.filter(Boolean).forEach(text=>{const el=document.createElement('div');el.textContent=text;root.appendChild(el)});
+if(requestId){const button=document.createElement('button');button.textContent='Ver solicitud';button.onclick=()=>{location.href='sentir://solicitud/'+encodeURIComponent(requestId)};root.appendChild(button)}return root}
+window.renderData=function(data){layer.clearLayers();const bounds=[];
+data.requests.forEach(r=>{const color=r.urgency==='critica'?'#b32630':r.urgency==='alta'?'#9b4e00':'#325f89';
+L.circleMarker([r.lat,r.lon],{radius:11,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(layer).bindPopup(popup(r.name,[r.ref,r.people+' personas'],r.id));bounds.push([r.lat,r.lon])});
+data.teams.forEach(t=>{L.marker([t.lat,t.lon],{icon:L.divIcon({className:'team-pin',html:'+',iconSize:[22,22]})}).addTo(layer).bindPopup(popup('Equipo '+t.name,[]));bounds.push([t.lat,t.lon])});
+data.obstacles.forEach(o=>{L.circleMarker([o.lat,o.lon],{radius:8,color:o.state==='vigente'?'#b66a00':'#74867e',weight:3,fillColor:'#fff',fillOpacity:1}).addTo(layer)
+.bindPopup(popup(o.name,[o.state==='vigente'?'Vía bloqueada':'Vía despejada','Confirmado por '+o.count+' equipos']));bounds.push([o.lat,o.lon])});
+if(data.origin){L.circleMarker([data.origin.lat,data.origin.lon],{radius:7,color:'#fff',weight:3,fillColor:'#009f99',fillOpacity:1}).addTo(layer).bindPopup('Tu ubicación');bounds.push([data.origin.lat,data.origin.lon])}
+if(!fitted&&bounds.length){map.fitBounds(bounds,{padding:[35,35],maxZoom:15});fitted=true}map.invalidateSize();};
+</script></body></html>
