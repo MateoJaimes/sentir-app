@@ -13,6 +13,7 @@ import com.example.sentir_app.data.*
 import com.example.sentir_app.domain.*
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +26,15 @@ import java.util.concurrent.atomic.AtomicReference
 class LiveApiFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private val password get() = InstrumentationRegistry.getArguments().getString("demoPassword") ?: "Sentir2026!"
+    private val password get() = InstrumentationRegistry.getArguments().getString("demoPassword").orEmpty()
+    private val fixtureApiBase get() = InstrumentationRegistry.getArguments().getString("fixtureApiBase").orEmpty()
+    private fun requireFixtureServer() {
+        assumeTrue("Estas pruebas crean solicitudes como admin y requieren un servidor de fixtures explícito.", fixtureApiBase.isNotBlank() && password.isNotBlank())
+    }
+    private fun configureFixtureServer() {
+        click("Configurar servidor")
+        compose.onNodeWithText("Dirección de la API").performTextReplacement(fixtureApiBase)
+    }
     private fun waitText(value: String) { compose.waitUntil(45000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() } }
     private fun click(value: String) {
         waitText(value)
@@ -55,13 +64,14 @@ class LiveApiFlowTest {
         return null
     }
     @Test fun rescuerFlowWithRealApiAndMap() {
+        requireFixtureServer()
         val context=instrumentation.targetContext
         val api=SentirRepository(SessionStore(context,"sentir_test_session"))
         val label="Verificación Android ${UUID.randomUUID().toString().take(8)}"
         try {
-            val rescuer=api.login(SessionStore.DEFAULT_BASE,"rescatista1",password)
+            val rescuer=api.login(fixtureApiBase,"rescatista1",password)
             val initial=api.snapshot()
-            api.login(SessionStore.DEFAULT_BASE,"admin",password)
+            api.login(fixtureApiBase,"admin",password)
             val types=api.call("GET","/catalogos/tipos-emergencia").getJSONArray("valores")
             val fixture=Json.request(api.call("POST","/solicitudes",JSONObject()
                 .put("tipoEmergencia",types.getJSONObject(0).getString("id"))
@@ -71,6 +81,7 @@ class LiveApiFlowTest {
                 .put("movilidadReducida",false).put("urgencia","alta").put("equipoId",rescuer.team!!.id)))
             compose.runOnIdle { ViewModelProvider(compose.activity)[SentirViewModel::class.java].logout() }
             waitText("Inicia tu turno")
+            configureFixtureServer()
             compose.onNodeWithTag("login-user").performTextInput("rescatista1")
             compose.onNodeWithTag("login-password").performTextInput(password)
             click("Iniciar sesión")
@@ -102,7 +113,7 @@ class LiveApiFlowTest {
             click("Enviar reporte")
             waitText("Estado de las vías")
             screenshot("vias")
-            api.login(SessionStore.DEFAULT_BASE,"coordinador",password)
+            api.login(fixtureApiBase,"coordinador",password)
             val obstacle=api.snapshot().obstacles.first { it.note == label }
             assertEquals("vigente",obstacle.state)
             assertEquals("despejado",api.clearObstacle(obstacle.id).state)
@@ -120,21 +131,23 @@ class LiveApiFlowTest {
     }
 
     @Test fun coordinatorAssignsCancelsAndClears() {
+        requireFixtureServer()
         val api=SentirRepository(SessionStore(instrumentation.targetContext,"sentir_coordinator_test"))
         val label="Verificación Android ${UUID.randomUUID().toString().take(8)}"
         try {
-            api.login(SessionStore.DEFAULT_BASE,"admin",password)
+            api.login(fixtureApiBase,"admin",password)
             val type=api.call("GET","/catalogos/tipos-emergencia").getJSONArray("valores").getJSONObject(0).getString("id")
             val fixture=Json.request(api.call("POST","/solicitudes",JSONObject().put("tipoEmergencia",type)
                 .put("descripcion","Prueba de integración móvil; no corresponde a una emergencia real.")
                 .put("ubicacion",Json.point(Point(8.239,-73.359)).put("referencia",label))
                 .put("numeroPersonas",1).put("ninos",0).put("adultosMayores",0).put("movilidadReducida",false).put("urgencia","media")))
-            api.login(SessionStore.DEFAULT_BASE,"coordinador",password)
+            api.login(fixtureApiBase,"coordinador",password)
             val obstacleType=api.snapshot().obstacleTypes.first()
             val obstacle=api.report(JSONObject().put("idReporte",UUID.randomUUID().toString()).put("tipo",obstacleType.id)
                 .put("ubicacion",Json.point(Point(8.281,-73.399))).put("nota",label))
             compose.runOnIdle { ViewModelProvider(compose.activity)[SentirViewModel::class.java].logout() }
             waitText("Inicia tu turno")
+            configureFixtureServer()
             compose.onNodeWithTag("login-user").performTextInput("coordinador")
             compose.onNodeWithTag("login-password").performTextInput(password)
             click("Iniciar sesión")

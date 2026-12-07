@@ -40,4 +40,13 @@ class PriorityAndPermissionsTest {
             assertThrows(IllegalArgumentException::class.java) { normalizeBaseUrl(url) }
         }
     }
+    @Test fun oldDefaultMigratesWhileCustomServersArePreserved() {
+        assertTrue(ApiEndpoint.needsMigration(null))
+        assertTrue(ApiEndpoint.needsMigration("https://sentir-api.vercel.app/api/v1"))
+        assertTrue(ApiEndpoint.needsMigration("https://sentir-api-campus-agro.vercel.app/api/v1/"))
+        assertFalse(ApiEndpoint.needsMigration(ApiEndpoint.DEFAULT_BASE))
+        assertFalse(ApiEndpoint.needsMigration("https://otra-api.example/api/v1"))
+        assertFalse(ApiEndpoint.needsMigration("http://10.0.2.2:8000/api/v1"))
+        assertFalse(ApiEndpoint.needsMigration("https://sentir-api.vercel.app.example/api/v1"))
+    }
 }

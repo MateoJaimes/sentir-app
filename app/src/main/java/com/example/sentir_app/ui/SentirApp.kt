@@ -66,7 +66,7 @@ fun SentirApp(model: SentirViewModel, requestLocation: () -> Unit) {
         bottomBar={ if(state.user != null && !state.needsLogin && state.user.field && state.selected == null && !reporting) {
             NavigationBar(containerColor=MaterialTheme.colorScheme.surface) {
                 listOf("Solicitudes", "Mapa", "Vías", "Mi equipo").forEachIndexed { index, title ->
-                    NavigationBarItem(selected=tab == index, onClick={ tab=index },
+                    NavigationBarItem(selected=tab == index, onClick={ tab=index }, modifier=Modifier.testTag("nav-$index"),
                         icon={ AppIcon(index, Modifier.size(24.dp)) }, label={ Text(title) })
                 }
             }
@@ -79,7 +79,7 @@ fun SentirApp(model: SentirViewModel, requestLocation: () -> Unit) {
                 Header(state, if(reporting || state.selected != null) "Volver" else null,
                     { if(reporting) reporting=false else model.closeDetail() }, { model.refresh() }, now)
                 if(state.busy || state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(!state.connected) ConnectionBanner(state.lastUpdated, now, { model.refresh() })
+                if(!state.connected) ConnectionBanner(state.lastUpdated, now, state.serviceUnavailable, { model.refresh() })
                 when {
                     !state.user.field -> AdminProfile(state, model.baseUrl, { model.logout() })
                     reporting -> ReportForm(state, requestLocation, { reporting=false }, { type, point, note ->
@@ -155,16 +155,16 @@ private fun Header(state: AppState, back: String?, goBack: () -> Unit, refresh: 
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal=20.dp, vertical=8.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-        Text(if(state.connected) "● Conectado" else "● Sin conexión", color=if(state.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelMedium)
+        Text(if(state.connected) "● Conectado" else if(state.serviceUnavailable) "● Servicio no disponible" else "● Sin conexión", color=if(state.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelMedium)
         Text(elapsed(state.lastUpdated, now), style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun ConnectionBanner(updated: Instant?, now: Instant, retry: () -> Unit) {
+private fun ConnectionBanner(updated: Instant?, now: Instant, serviceUnavailable: Boolean, retry: () -> Unit) {
     Surface(color=MaterialTheme.colorScheme.errorContainer) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment=Alignment.CenterVertically) {
-            Text("Sin conexión con el servidor. ${if(updated != null) "Última actualización: ${elapsed(updated,now).lowercase()}. " else ""}Los cambios están deshabilitados.",
+            Text("${if(serviceUnavailable) "Un servicio no está disponible temporalmente. Intenta de nuevo en unos segundos." else "Sin conexión con el servidor."} ${if(updated != null) "Última actualización: ${elapsed(updated,now).lowercase()}. " else ""}Los cambios están deshabilitados.",
                 modifier=Modifier.weight(1f), style=MaterialTheme.typography.bodySmall)
             TextButton(onClick=retry) { Text("Reintentar") }
         }

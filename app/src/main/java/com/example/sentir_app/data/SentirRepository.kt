@@ -7,7 +7,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
-class ApiException(val status: Int, val code: String, message: String) : IOException(message)
+class ApiException(val status: Int, val code: String, message: String) : IOException(message) {
+    val serviceUnavailable get() = status == 503 || code == "SERVICIO_NO_DISPONIBLE"
+    val userMessage get() = if(serviceUnavailable) "Un servicio no está disponible temporalmente. Intenta de nuevo en unos segundos." else message
+}
 
 /** Todas las llamadas se ejecutan desde Dispatchers.IO; acceso y renovación se serializan. */
 class SentirRepository(private val store: SessionStore) {
@@ -15,7 +18,10 @@ class SentirRepository(private val store: SessionStore) {
         private set
     var baseUrl: String
         get() = store.baseUrl
-        set(value) { store.baseUrl = normalizeBaseUrl(value) }
+        set(value) {
+            val target = normalizeBaseUrl(value)
+            if(target != store.baseUrl) { clearSession(); store.baseUrl = target }
+        }
 
     private fun raw(method: String, path: String, body: JSONObject?, token: String?): JSONObject {
         val connection = URL(baseUrl + path).openConnection() as HttpURLConnection

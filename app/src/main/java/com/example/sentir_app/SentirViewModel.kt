@@ -21,7 +21,8 @@ data class AppState(
     val user: User? = null, val busy: Boolean = false, val refreshing: Boolean = false,
     val connected: Boolean = false, val snapshot: Snapshot? = null, val selected: Request? = null,
     val location: Point? = null, val locationAt: Instant? = null, val error: String? = null,
-    val notice: String? = null, val lastUpdated: Instant? = null, val needsLogin: Boolean = false
+    val notice: String? = null, val lastUpdated: Instant? = null, val needsLogin: Boolean = false,
+    val serviceUnavailable: Boolean = false
 )
 
 class SentirViewModel(app: Application) : AndroidViewModel(app) {
@@ -69,7 +70,7 @@ class SentirViewModel(app: Application) : AndroidViewModel(app) {
                     ?: withContext(Dispatchers.IO) { repository.detail(previous.id) }
             }
             val critical = snapshot?.requests?.firstOrNull { it.urgency == "critica" && state.snapshot != null && state.snapshot!!.requests.none { old -> old.id == it.id } }
-            state = state.copy(user=user, snapshot=snapshot, connected=true, lastUpdated=Instant.now(),
+            state = state.copy(user=user, snapshot=snapshot, connected=true, serviceUnavailable=false, lastUpdated=Instant.now(),
                 notice=critical?.let { "Nueva solicitud crítica: ${it.reference.ifBlank { it.type.name }}" } ?: state.notice,
                 selected=selected)
         } catch(e: Exception) { handle(e, quiet=true) }
@@ -88,7 +89,7 @@ class SentirViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(selected=request)
         viewModelScope.launch { operations.withLock {
             try { val current = withContext(Dispatchers.IO) { repository.detail(request.id) }
-                if(state.selected?.id == request.id) state = state.copy(selected=current, connected=true)
+                if(state.selected?.id == request.id) state = state.copy(selected=current, connected=true, serviceUnavailable=false)
             } catch(e: Exception) { handle(e) }
         } }
     }
@@ -165,12 +166,15 @@ class SentirViewModel(app: Application) : AndroidViewModel(app) {
         if(error is CancellationException) throw error
         val auth = error is ApiException && error.status == 401
         val network = error is IOException && error !is ApiException
+        val unavailable = error is ApiException && error.serviceUnavailable
         val message = when {
             auth -> "Tu sesión venció. Inicia sesión de nuevo."
+            unavailable -> (error as ApiException).userMessage!!
             network -> "No se pudo conectar con la API. Revisa internet y la dirección del servidor."
             else -> error.message ?: "No se pudo completar la operación."
         }
-        state = state.copy(connected=if(network || auth || (error is ApiException && error.status >= 500)) false else state.connected,
+        state = state.copy(connected=if(network || auth || unavailable || (error is ApiException && error.status >= 500)) false else state.connected,
+            serviceUnavailable=unavailable,
             needsLogin=auth || state.needsLogin, error=if(quiet && !auth) state.error else message)
     }
 }

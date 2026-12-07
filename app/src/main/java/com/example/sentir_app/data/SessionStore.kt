@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.sentir_app.domain.Session
+import com.example.sentir_app.domain.ApiEndpoint
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -14,9 +15,18 @@ import javax.crypto.spec.GCMParameterSpec
 /** Solo la sesión se persiste. Los tokens se cifran con una clave no exportable de Android Keystore. */
 class SessionStore(context: Context, name: String = "sentir_session") {
     private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    init {
+        // An installed APK may still contain the former default URL and its encrypted tokens.
+        // Change both atomically so credentials are never sent to the wrong server.
+        if (ApiEndpoint.needsMigration(prefs.getString("base", null))) {
+            check(prefs.edit().putString("base", DEFAULT_BASE).remove("session").commit())
+        }
+    }
     var baseUrl: String
         get() = prefs.getString("base", DEFAULT_BASE) ?: DEFAULT_BASE
-        set(value) { prefs.edit().putString("base", value).commit() }
+        set(value) {
+            if (value != baseUrl) check(prefs.edit().putString("base", value).remove("session").commit())
+        }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -44,5 +54,5 @@ class SessionStore(context: Context, name: String = "sentir_session") {
 
     fun clear() { prefs.edit().remove("session").commit() }
 
-    companion object { const val DEFAULT_BASE = "https://sentir-api.vercel.app/api/v1" }
+    companion object { const val DEFAULT_BASE = ApiEndpoint.DEFAULT_BASE }
 }

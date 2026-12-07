@@ -6,9 +6,11 @@ Aplicación Kotlin y Jetpack Compose para equipos de emergencia. Usa la API REST
 
 1. Abrir esta carpeta en Android Studio y sincronizar Gradle. El proyecto usa el SDK 37 y JDK 25 configurados en el proyecto original.
 2. Ejecutar `app` en un emulador o teléfono con Android 10 o posterior.
-3. Iniciar sesión con una cuenta de demostración. La API predeterminada es **https://sentir-api.vercel.app/api/v1**.
+3. Iniciar sesión con una cuenta de demostración de SOA. La API predeterminada es **https://sentir-soa-swart.vercel.app/api/v1**.
 
-Usuarios: `rescatista1` (Alfa), `rescatista2` (Bravo), `rescatista3` (Charlie) y `coordinador` (Puesto de Mando). Las credenciales del despliegue se entregan en un archivo local de acceso, excluido del repositorio. `admin` administra datos desde `/docs`; no tiene permisos de operación de campo.
+Usuarios de prueba proporcionados por SOA: `rescatista1` (Alfa), `rescatista2` (Bravo), `rescatista3` (Charlie) y `coordinador` (Puesto de Mando). La contraseña está en `ACCESO-DEMO.local.txt`, excluido del repositorio; no se incluye en el APK. No se necesita una cuenta de administrador para usar la app.
+
+La versión 1.1 (código 2) se instala sobre la versión anterior. Si conserva la dirección del servidor anterior, la cambia automáticamente a SOA y borra los tokens de esa sesión; pide iniciar sesión con las credenciales nuevas. Las direcciones personalizadas de desarrollo se conservan. Si se cambia manualmente de servidor, se descarta la sesión de ese servidor antes de autenticar.
 
 El APK de demostración se genera en `app/build/outputs/apk/debug/app-debug.apk`. Es un APK firmado para pruebas, instalable directamente. La copia de entrega está en `output/SENTIR.apk`.
 
@@ -29,6 +31,7 @@ La dirección se puede cambiar en **Configurar servidor** antes de iniciar sesi�
 - Consultas cada 30 segundos en primer plano; actualización manual y al recuperar conectividad. Aviso ante solicitudes críticas nuevas.
 - Ubicación del equipo cada 2 minutos con la app abierta y al cambiar de estado. La denegación de GPS permite seguir consultando y reportar coordenadas manualmente.
 - Indicador de conexión, última actualización y bloqueo de escrituras cuando la API no está disponible. Errores del servidor y conflictos se muestran al usuario; un conflicto vuelve a consultar el estado actual.
+- Ante `503 SERVICIO_NO_DISPONIBLE`, indica que el servicio está temporalmente fuera de servicio y ofrece **Reintentar**. No repite escrituras automáticamente; conserva el UUID para un reintento manual. Los límites de conexión y lectura de 12 y 15 segundos permiten el arranque inicial de los servicios (normalmente 1–2 segundos).
 
 ## Prioridad
 
@@ -81,7 +84,7 @@ Todos bajo `/api/v1`, con JSON y `Authorization: Bearer <token>` excepto login y
 | GET / POST | `/obstaculos` | Consultar o registrar reportes con `idReporte` |
 | POST | `/obstaculos/{id}/despejar` | Despejar una vía como coordinador |
 
-Las pruebas de integración también usan `POST /solicitudes` como administrador para preparar sus propios registros. Esa carga no forma parte de la interfaz de campo.
+Las pruebas históricas `LiveApiFlowTest` usan `POST /solicitudes` como administrador en un servidor de fixtures explícito. Se omiten salvo que se proporcione `fixtureApiBase`; no se ejecutan contra SOA por defecto. Esa carga no forma parte de la interfaz de campo.
 
 ## Datos y seguridad
 
@@ -89,11 +92,21 @@ La sesión se cifra con AES-GCM y una clave de Android Keystore. La contraseña 
 
 Las solicitudes, los equipos, los obstáculos y los cambios se mantienen únicamente en memoria. Esta versión sigue la ficha final: requiere internet. No implementa almacenamiento de emergencias, cola sin conexión, fotos, mapas descargados, rutas ni notificaciones push. Los identificadores de cambios y reportes permiten repetir manualmente una operación tras una respuesta de red incierta, sin duplicarla, mientras siga abierta la sesión.
 
-## API desplegada
+## API de SOA
 
-Cuenta Vercel: `majaimesu@ufpso.edu.co`, equipo `campus-agro`, proyecto `sentir-api`. Documentación interactiva: **https://sentir-api.vercel.app/docs**. El código del servidor está en la carpeta vecina `../sentir-api/sentir-api`.
+Base única: **https://sentir-soa-swart.vercel.app/api/v1**. Se conserva el contrato JSON v1. La app consume las rutas públicas; los servicios internos los coordina SOA.
 
-La base PostgreSQL está en el esquema privado `sentir` del proyecto Supabase de la cuenta Universidad. Un usuario de base dedicado posee únicamente los recursos de SENTIR. Todas sus tablas tienen RLS habilitado; la app Android accede exclusivamente mediante FastAPI. Las credenciales de base y firma JWT están en variables cifradas de Vercel y en el `.env` local excluido del repositorio. El despliegue usa la región `sfo1` y el pooler transaccional de Supabase con TLS.
+Swagger por servicio:
+
+- [Autenticación](https://sentir-soa-swart.vercel.app/docs/autenticacion)
+- [Solicitudes](https://sentir-soa-swart.vercel.app/docs/solicitudes)
+- [Equipos](https://sentir-soa-swart.vercel.app/docs/equipos)
+- [Vías y obstáculos](https://sentir-soa-swart.vercel.app/docs/vias)
+- [Catálogos](https://sentir-soa-swart.vercel.app/docs/catalogos)
+
+Login devuelve un token de acceso de 12 horas y uno de renovación de 7 días. El cliente envía `Authorization: Bearer <tokenAcceso>` y renueva/reintenta al recibir un 401. Si la renovación es rechazada, pide iniciar sesión. `idCambio` e `idReporte` siguen siendo UUID generados por la app.
+
+La carpeta vecina `../sentir-api/sentir-api` conserva la implementación anterior para desarrollo; la app 1.1 utiliza SOA por defecto.
 
 ## Verificación
 
@@ -102,6 +115,8 @@ La base PostgreSQL está en el esquema privado `sentir` del proyecto Supabase de
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Las siete pruebas locales comprueban prioridad, distancias, permisos y URL. Las dos pruebas de `LiveApiFlowTest` usan la API real: preparan solicitudes de prueba, inician sesión desde Compose, cambian a En curso y Atendida, comprueban el mapa y registran un obstáculo; verifican además la renovación de sesión, la asignación, cancelación y el despeje con la cuenta coordinadora. Cada fixture lleva un identificador de prueba. Para una contraseña de demo modificada, pasar `-Pandroid.testInstrumentationRunnerArguments.demoPassword=...` de forma privada. No ejecutar este test con cuentas operativas reales.
+Las ocho pruebas locales comprueban prioridad, distancias, permisos, URL y migración del servidor predeterminado. `SoaCompatibilityTest` comprueba en Android la migración de preferencias y tokens, un 503 seguido de renovación 401 conservando el cuerpo y UUID, y el acceso con los cuatro usuarios de SOA junto con las pantallas de consulta, mapa y formulario de reporte sin enviar cambios. La contraseña para la prueba en línea se pasa mediante `-Pandroid.testInstrumentationRunnerArguments.demoPassword=...`; sin ella se omite únicamente la prueba en línea. Las pruebas de migración y 503 usan datos locales y un servidor HTTP de prueba.
 
-Las 52 pruebas del servidor se ejecutan con `python -m pytest -q` desde su carpeta y SQLite de pruebas. No definir `TEST_DATABASE_URL` contra la base desplegada: esas pruebas recrean sus tablas.
+Las dos pruebas históricas de escritura requieren un backend de fixtures con administrador: proporcionar `-Pandroid.testInstrumentationRunnerArguments.fixtureApiBase=...` y su `demoPassword`. No usar ese modo contra cuentas operativas.
+
+Las 52 pruebas de la implementación anterior del servidor se ejecutan con `python -m pytest -q` desde su carpeta y SQLite de pruebas. No verifican el despliegue de SOA. No definir `TEST_DATABASE_URL` contra una base desplegada: esas pruebas recrean sus tablas.
